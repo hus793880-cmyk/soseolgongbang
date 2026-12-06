@@ -9,6 +9,7 @@ import type {
 } from '../../types/models';
 import { CHARACTER_STATUSES, MUTED_COLOR_TAGS, RELATION_TYPES } from '../../utils/templates';
 import { isCharacterMentioned, readFileAsDataURL, uid } from '../../utils/textUtils';
+import { BulkCharacterModal } from './BulkCharacterModal';
 
 interface Props {
   workId: string;
@@ -32,6 +33,7 @@ export const CharacterManager: React.FC<Props> = ({
     initialSelectedId ?? characters[0]?.id ?? null
   );
   const [search, setSearch] = useState('');
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   // Relation creation form
   const [relSource, setRelSource] = useState('');
@@ -172,9 +174,14 @@ export const CharacterManager: React.FC<Props> = ({
             </button>
           </div>
         </div>
-        <button className="btn-black" onClick={handleCreateCharacter}>
-          + 새 캐릭터
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button className="btn-white" onClick={() => setBulkOpen(true)}>
+            일괄 등록
+          </button>
+          <button className="btn-black" onClick={handleCreateCharacter}>
+            + 새 캐릭터
+          </button>
+        </div>
       </div>
 
       {subTab === 'graph' ? (
@@ -579,6 +586,15 @@ export const CharacterManager: React.FC<Props> = ({
             )}
           </div>
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkCharacterModal
+          workId={workId}
+          existingNames={characters.map((c) => c.name)}
+          onImported={() => setSubTab('profile')}
+          onClose={() => setBulkOpen(false)}
+        />
       )}
     </div>
   );
