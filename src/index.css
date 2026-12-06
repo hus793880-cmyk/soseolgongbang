@@ -1,0 +1,288 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="paper"] {
+  --bg-paper: #FAF9F6;
+  --bg-sidebar: #F4F2ED;
+  --bg-hover: #ECE9E2;
+  --bg-active: #E5E2DA;
+  --bg-input: #FFFFFF;
+  --text-main: #1A1A1A;
+  --text-muted: #5F5C56;
+  --text-subtle: #8C8880;
+  --border-line: #E0DDD6;
+  --border-strong: #C9C5BC;
+  --accent: #2D5A3D;
+  --accent-bg: #EDF2EE;
+  --btn-dark-bg: #1A1A1A;
+  --btn-dark-text: #FAF9F6;
+  --btn-dark-hover: #333333;
+  --btn-light-bg: #FFFFFF;
+  --btn-light-text: #1A1A1A;
+  --btn-gray-bg: #E8E6E1;
+  --btn-gray-text: #1A1A1A;
+  --spell-spelling: #B83227;
+  --spell-spacing: #8C5A1E;
+  --spell-particle: #5A4B3C;
+  --search-match: #E9DFB8;
+  --search-active: #D4C07A;
+}
+
+[data-theme="light"] {
+  --bg-paper: #FFFFFF;
+  --bg-sidebar: #F7F7F5;
+  --bg-hover: #EFEFED;
+  --bg-active: #E6E6E2;
+  --bg-input: #FFFFFF;
+  --text-main: #1A1A1A;
+  --text-muted: #606060;
+  --text-subtle: #8F8F8F;
+  --border-line: #E4E4E0;
+  --border-strong: #CCCCCC;
+  --accent: #2D5A3D;
+  --accent-bg: #EEF4F0;
+  --btn-dark-bg: #1A1A1A;
+  --btn-dark-text: #FFFFFF;
+  --btn-dark-hover: #333333;
+  --btn-light-bg: #FFFFFF;
+  --btn-light-text: #1A1A1A;
+  --btn-gray-bg: #EFEFED;
+  --btn-gray-text: #1A1A1A;
+  --spell-spelling: #B83227;
+  --spell-spacing: #8C5A1E;
+  --spell-particle: #5A4B3C;
+  --search-match: #EFE4B4;
+  --search-active: #D9C373;
+}
+
+[data-theme="dark"] {
+  --bg-paper: #191918;
+  --bg-sidebar: #141413;
+  --bg-hover: #232321;
+  --bg-active: #2C2C29;
+  --bg-input: #20201E;
+  --text-main: #E6E4DF;
+  --text-muted: #A09D96;
+  --text-subtle: #706D67;
+  --border-line: #2D2C29;
+  --border-strong: #42403B;
+  --accent: #63A379;
+  --accent-bg: #1F2B23;
+  --btn-dark-bg: #E6E4DF;
+  --btn-dark-text: #191918;
+  --btn-dark-hover: #CFCBC3;
+  --btn-light-bg: #20201E;
+  --btn-light-text: #E6E4DF;
+  --btn-gray-bg: #2A2A27;
+  --btn-gray-text: #E6E4DF;
+  --spell-spelling: #E06B60;
+  --spell-spacing: #C99A5B;
+  --spell-particle: #A8947E;
+  --search-match: #4B4326;
+  --search-active: #6E5F2F;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-paper);
+  color: var(--text-main);
+  font-family: 'Pretendard Variable', 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 2px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-subtle);
+}
+
+/* Buttons: strict black / white / gray only, 2-3px radius, no shadow */
+.btn-black {
+  background-color: var(--btn-dark-bg);
+  color: var(--btn-dark-text);
+  border: 1px solid var(--btn-dark-bg);
+  border-radius: 2px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.btn-black:hover {
+  background-color: var(--btn-dark-hover);
+}
+.btn-white {
+  background-color: var(--btn-light-bg);
+  color: var(--btn-light-text);
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.btn-white:hover {
+  background-color: var(--bg-hover);
+}
+.btn-gray {
+  background-color: var(--btn-gray-bg);
+  color: var(--btn-gray-text);
+  border: 1px solid var(--border-line);
+  border-radius: 2px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+.btn-gray:hover {
+  background-color: var(--bg-active);
+}
+
+.input-paper {
+  background-color: var(--bg-input);
+  color: var(--text-main);
+  border: 1px solid var(--border-line);
+  border-radius: 2px;
+  padding: 5px 8px;
+  font-size: 12.5px;
+  outline: none;
+}
+.input-paper:focus {
+  border-color: var(--text-main);
+}
+
+/* Tiptap / ProseMirror Manuscript Editor */
+.manuscript-editor {
+  width: 100%;
+  outline: none;
+  color: var(--text-main);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+.manuscript-editor .ProseMirror {
+  outline: none;
+  min-height: 60vh;
+}
+
+.manuscript-editor .ProseMirror p {
+  margin-top: 0;
+  margin-bottom: var(--editor-paragraph-spacing, 0.9em);
+}
+
+.manuscript-editor .ProseMirror h1 {
+  font-size: 1.55em;
+  font-weight: 700;
+  margin: 1.4em 0 0.6em;
+  line-height: 1.35;
+}
+.manuscript-editor .ProseMirror h2 {
+  font-size: 1.3em;
+  font-weight: 700;
+  margin: 1.2em 0 0.5em;
+  line-height: 1.4;
+}
+.manuscript-editor .ProseMirror h3 {
+  font-size: 1.12em;
+  font-weight: 600;
+  margin: 1em 0 0.45em;
+  line-height: 1.45;
+}
+
+.manuscript-editor .ProseMirror blockquote {
+  border-left: 2px solid var(--border-strong);
+  padding-left: 1em;
+  margin: 1em 0;
+  color: var(--text-muted);
+}
+
+.manuscript-editor .ProseMirror hr {
+  border: none;
+  border-top: 1px solid var(--border-line);
+  margin: 1.8em 0;
+}
+
+.manuscript-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.4em;
+  margin: 0.6em 0 1em;
+}
+.manuscript-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.4em;
+  margin: 0.6em 0 1em;
+}
+.manuscript-editor .ProseMirror li p {
+  margin-bottom: 0.3em;
+}
+
+.manuscript-editor .ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--text-subtle);
+  pointer-events: none;
+  height: 0;
+}
+
+/* Spellcheck wavy underlines */
+.spell-error-spelling {
+  text-decoration: underline wavy var(--spell-spelling);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.spell-error-spacing {
+  text-decoration: underline wavy var(--spell-spacing);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.spell-error-particle {
+  text-decoration: underline wavy var(--spell-particle);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+/* Find & Replace highlights */
+.search-match {
+  background-color: var(--search-match);
+  border-radius: 1px;
+}
+.search-match-active {
+  background-color: var(--search-active);
+  border-radius: 1px;
+}
+
+/* Print styles for crisp PDF export */
+@media print {
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
