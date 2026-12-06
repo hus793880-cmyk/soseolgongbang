@@ -12,6 +12,63 @@ import { RELATION_TYPES, WORLD_CATEGORIES } from '../utils/templates';
 
 export type AiTaskType = 'continue' | 'polish' | 'tone_check' | 'foreshadow_summary';
 
+async function fetchGeminiGenerate(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+  temperature: number
+): Promise<Response> {
+  const cleanModel = model.replace(/^models\//, '').trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    cleanModel
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: { temperature },
+    }),
+  });
+}
+
+async function resolveAvailableGeminiModel(apiKey: string): Promise<string | null> {
+  try {
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const models: { name: string; supportedGenerationMethods?: string[] }[] = data?.models ?? [];
+    const usable = models
+      .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''));
+
+    // Prefer latest flash model (excluding deprecated 1.5/2.0 or preview image/tts/thinking-only)
+    const flashCandidates = usable.filter(
+      (n) =>
+        n.includes('gemini') &&
+        n.includes('flash') &&
+        !n.includes('2.0') &&
+        !n.includes('1.5') &&
+        !n.includes('tts') &&
+        !n.includes('image') &&
+        !n.includes('audio')
+    );
+    if (flashCandidates.length > 0) {
+      // Pick highest version lexicographically
+      return flashCandidates.sort().reverse()[0];
+    }
+    const anyGemini = usable.find((n) => n.startsWith('gemini-') && !n.includes('embedding'));
+    return anyGemini ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function callAiRaw(
   settings: AppSettings,
   systemPrompt: string,
@@ -23,26 +80,29 @@ export async function callAiRaw(
   }
 
   if (settings.aiProvider === 'gemini') {
-    if (!settings.geminiApiKey.trim()) {
+    const apiKey = settings.geminiApiKey.trim();
+    if (!apiKey) {
       throw new Error('상단 [설정]에서 Gemini API 키를 입력해 주세요.');
     }
-    const model = settings.geminiModel || 'gemini-2.0-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      model
-    )}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
+    let model =
+      !settings.geminiModel || settings.geminiModel === 'gemini-2.0-flash'
+        ? 'gemini-2.5-flash'
+        : settings.geminiModel.trim();
 
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature },
-      }),
-    });
+    let res = await fetchGeminiGenerate(apiKey, model, systemPrompt, userPrompt, temperature);
+
+    // On 404 (deprecated/unavailable model), auto-discover latest available Gemini model and retry
+    if (res.status === 404) {
+      const fallbackModel = await resolveAvailableGeminiModel(apiKey);
+      if (fallbackModel && fallbackModel !== model) {
+        model = fallbackModel;
+        res = await fetchGeminiGenerate(apiKey, model, systemPrompt, userPrompt, temperature);
+      }
+    }
+
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Gemini API 오류 (${res.status}): ${errText.slice(0, 180)}`);
+      throw new Error(`Gemini API 오류 (${res.status}, 모델: ${model}): ${errText.slice(0, 200)}`);
     }
     const data = await res.json();
     const out = data?.candidates?.[0]?.content?.parts?.[0]?.text;

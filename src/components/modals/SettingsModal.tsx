@@ -172,9 +172,12 @@ export const SettingsModal: React.FC<Props> = ({ settings, onUpdate, onClose }) 
                       />
                     </div>
                     <div>
-                      <label className="block mb-1" style={{ color: 'var(--text-muted)' }}>모델명</label>
+                      <label className="block mb-1" style={{ color: 'var(--text-muted)' }}>
+                        모델명 (404 시 최신 Gemini 모델 자동 연결)
+                      </label>
                       <input
                         className="input-paper w-full"
+                        placeholder="gemini-2.5-flash"
                         value={settings.geminiModel}
                         onChange={(e) => onUpdate({ geminiModel: e.target.value })}
                       />
