@@ -35,37 +35,38 @@ async function fetchGeminiGenerate(
   });
 }
 
-async function resolveAvailableGeminiModel(apiKey: string): Promise<string | null> {
+async function resolveAvailableGeminiModels(apiKey: string): Promise<string[]> {
   try {
     const res = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`
     );
-    if (!res.ok) return null;
+    if (!res.ok) return [];
     const data = await res.json();
     const models: { name: string; supportedGenerationMethods?: string[] }[] = data?.models ?? [];
     const usable = models
       .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
       .map((m) => m.name.replace(/^models\//, ''));
 
-    // Prefer latest flash model (excluding deprecated 1.5/2.0 or preview image/tts/thinking-only)
-    const flashCandidates = usable.filter(
+    // Strictly exclude preview/exp/omni/tts/image/audio/deprecated models first
+    const stableFlash = usable.filter(
       (n) =>
-        n.includes('gemini') &&
+        /^gemini-\d/.test(n) &&
         n.includes('flash') &&
-        !n.includes('2.0') &&
-        !n.includes('1.5') &&
+        !n.includes('preview') &&
+        !n.includes('exp') &&
+        !n.includes('omni') &&
         !n.includes('tts') &&
         !n.includes('image') &&
-        !n.includes('audio')
+        !n.includes('audio') &&
+        !n.includes('2.0') &&
+        !n.includes('1.5')
     );
-    if (flashCandidates.length > 0) {
-      // Pick highest version lexicographically
-      return flashCandidates.sort().reverse()[0];
-    }
-    const anyGemini = usable.find((n) => n.startsWith('gemini-') && !n.includes('embedding'));
-    return anyGemini ?? null;
+
+    // Sort by numeric version descending, preferring standard flash & flash-lite
+    stableFlash.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    return stableFlash;
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -84,24 +85,53 @@ export async function callAiRaw(
     if (!apiKey) {
       throw new Error('상단 [설정]에서 Gemini API 키를 입력해 주세요.');
     }
-    let model =
+    const primaryModel =
       !settings.geminiModel || settings.geminiModel === 'gemini-2.0-flash'
         ? 'gemini-3.8-flash'
         : settings.geminiModel.trim();
 
+    let model = primaryModel;
     let res = await fetchGeminiGenerate(apiKey, model, systemPrompt, userPrompt, temperature);
 
-    // On 404 (deprecated/unavailable model), auto-discover latest available Gemini model and retry
-    if (res.status === 404) {
-      const fallbackModel = await resolveAvailableGeminiModel(apiKey);
-      if (fallbackModel && fallbackModel !== model) {
-        model = fallbackModel;
-        res = await fetchGeminiGenerate(apiKey, model, systemPrompt, userPrompt, temperature);
+    // On 404 or 429, try stable fallback models automatically
+    if (res.status === 404 || res.status === 429) {
+      const discovered = await resolveAvailableGeminiModels(apiKey);
+      const candidates = Array.from(
+        new Set([
+          ...discovered,
+          'gemini-2.5-flash',
+          'gemini-2.5-flash-lite',
+        ])
+      ).filter((m) => m !== model);
+
+      for (const candidate of candidates.slice(0, 3)) {
+        const retryRes = await fetchGeminiGenerate(
+          apiKey,
+          candidate,
+          systemPrompt,
+          userPrompt,
+          temperature
+        );
+        if (retryRes.ok) {
+          model = candidate;
+          res = retryRes;
+          break;
+        }
+        // Keep latest non-404 response for clearer diagnostics
+        if (retryRes.status !== 404) {
+          model = candidate;
+          res = retryRes;
+        }
       }
     }
 
     if (!res.ok) {
       const errText = await res.text();
+      if (res.status === 429) {
+        throw new Error(
+          `Gemini API 할당량 초과 (429, 모델: ${model}). 무료 API 키의 분당/일일 한도가 초과되었거나 Google AI Studio에서 결제 설정이 필요합니다. 1분 후 다시 시도하거나 설정에서 OpenRouter API를 이용해 주세요.`
+        );
+      }
       throw new Error(`Gemini API 오류 (${res.status}, 모델: ${model}): ${errText.slice(0, 200)}`);
     }
     const data = await res.json();
