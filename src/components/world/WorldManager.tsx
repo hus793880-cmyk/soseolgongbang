@@ -3,6 +3,7 @@ import { db } from '../../db/database';
 import type { Chapter, Character, WorldCategory, WorldEntry } from '../../types/models';
 import { WORLD_CATEGORIES } from '../../utils/templates';
 import { extractWikiLinks, readFileAsDataURL, uid } from '../../utils/textUtils';
+import { BulkWorldModal } from './BulkWorldModal';
 
 interface Props {
   workId: string;
@@ -28,6 +29,7 @@ export const WorldManager: React.FC<Props> = ({
     initialSelectedId ?? entries[0]?.id ?? null
   );
   const [editMode, setEditMode] = useState(false);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -165,9 +167,14 @@ export const WorldManager: React.FC<Props> = ({
             </button>
           </div>
         </div>
-        <button className="btn-black" onClick={handleCreateEntry}>
-          + 새 항목
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button className="btn-white" onClick={() => setBulkOpen(true)}>
+            일괄 등록 (자동 분류)
+          </button>
+          <button className="btn-black" onClick={handleCreateEntry}>
+            + 새 항목
+          </button>
+        </div>
       </div>
 
       {subTab === 'timeline' ? (
@@ -501,6 +508,18 @@ export const WorldManager: React.FC<Props> = ({
             )}
           </div>
         </div>
+      )}
+
+      {bulkOpen && (
+        <BulkWorldModal
+          workId={workId}
+          existingNames={entries.map((e) => e.name)}
+          onImported={() => {
+            setSubTab('wiki');
+            setCategoryFilter('전체');
+          }}
+          onClose={() => setBulkOpen(false)}
+        />
       )}
     </div>
   );
