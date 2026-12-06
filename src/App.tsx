@@ -224,6 +224,8 @@ export default function App() {
             currentChapter ? (
               <ManuscriptEditor
                 chapter={currentChapter}
+                characters={characters}
+                worldEntries={worldEntries}
                 settings={settings}
                 focusMode={focusMode}
                 onToggleFocusMode={handleToggleFocusMode}

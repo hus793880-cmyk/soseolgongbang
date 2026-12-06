@@ -4,7 +4,15 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import Placeholder from '@tiptap/extension-placeholder';
 import { db, recordDailyChars } from '../../db/database';
-import type { AppSettings, Chapter, ChapterSnapshot, ChapterStatus, SpellIssue } from '../../types/models';
+import type {
+  AppSettings,
+  Chapter,
+  ChapterSnapshot,
+  ChapterStatus,
+  Character,
+  SpellIssue,
+  WorldEntry,
+} from '../../types/models';
 import { CHAPTER_STATUSES, EDITOR_FONTS } from '../../utils/templates';
 import { countChars, htmlToPlainText, uid } from '../../utils/textUtils';
 import { addWordToUserDictionary, checkKoreanSpelling } from '../../services/spellcheckService';
@@ -18,6 +26,8 @@ import { VersionHistoryModal } from './VersionHistoryModal';
 
 interface Props {
   chapter: Chapter;
+  characters: Character[];
+  worldEntries: WorldEntry[];
   settings: AppSettings;
   focusMode: boolean;
   onToggleFocusMode: () => void;
@@ -33,6 +43,8 @@ interface Props {
 
 export const ManuscriptEditor: React.FC<Props> = ({
   chapter,
+  characters,
+  worldEntries,
   settings,
   focusMode,
   onToggleFocusMode,
@@ -70,6 +82,17 @@ export const ManuscriptEditor: React.FC<Props> = ({
   } | null>(null);
   const [isCheckingSpell, setIsCheckingSpell] = useState(false);
 
+  // @Character / [[World]] Autocomplete popup
+  const [mentionPopup, setMentionPopup] = useState<{
+    kind: 'character' | 'world';
+    query: string;
+    from: number;
+    to: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [mentionIdx, setMentionIdx] = useState(0);
+
   // Live char counts
   const [counts, setCounts] = useState(() => countChars(chapter.plainText));
 
@@ -78,6 +101,36 @@ export const ManuscriptEditor: React.FC<Props> = ({
   const spellTimerRef = useRef<number | null>(null);
   const lastSavedCharCountRef = useRef<number>(chapter.charCountWithSpace);
   const chapterIdRef = useRef<string>(chapter.id);
+
+  const mentionItems = React.useMemo(() => {
+    if (!mentionPopup) return [];
+    const q = mentionPopup.query.trim().toLowerCase();
+    if (mentionPopup.kind === 'character') {
+      return characters
+        .filter((c) => !q || c.name.toLowerCase().includes(q) || c.alias.toLowerCase().includes(q))
+        .slice(0, 8)
+        .map((c) => ({
+          id: c.id,
+          label: c.name,
+          sub: c.alias || c.raceOrJob || c.status,
+          color: c.colorTag,
+          insertText: `@${c.name} `,
+        }));
+    }
+    return worldEntries
+      .filter((w) => !q || w.name.toLowerCase().includes(q) || w.category.toLowerCase().includes(q))
+      .slice(0, 8)
+      .map((w) => ({
+        id: w.id,
+        label: w.name,
+        sub: w.category,
+        color: undefined,
+        insertText: `[[${w.name}]]`,
+      }));
+  }, [mentionPopup, characters, worldEntries]);
+
+  const mentionStateRef = useRef({ popup: mentionPopup, items: mentionItems, idx: mentionIdx });
+  mentionStateRef.current = { popup: mentionPopup, items: mentionItems, idx: mentionIdx };
 
   const fontCss =
     EDITOR_FONTS.find((f) => f.value === settings.editorFont)?.css ?? "'Noto Serif KR', serif";
@@ -159,6 +212,36 @@ export const ManuscriptEditor: React.FC<Props> = ({
       attributes: {
         spellcheck: settings.spellcheckEnabled ? 'true' : 'false',
       },
+      handleKeyDown: (view, event) => {
+        const { popup, items, idx } = mentionStateRef.current;
+        if (!popup || items.length === 0) return false;
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setMentionIdx((prev) => (prev + 1) % items.length);
+          return true;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          setMentionIdx((prev) => (prev - 1 + items.length) % items.length);
+          return true;
+        }
+        if (event.key === 'Enter' || event.key === 'Tab') {
+          event.preventDefault();
+          const chosen = items[idx] ?? items[0];
+          if (chosen) {
+            const tr = view.state.tr.insertText(chosen.insertText, popup.from, popup.to);
+            view.dispatch(tr);
+            setMentionPopup(null);
+          }
+          return true;
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          setMentionPopup(null);
+          return true;
+        }
+        return false;
+      },
       handleClick: (view, _pos, event) => {
         const target = event.target as HTMLElement | null;
         const spellId = target?.getAttribute?.('data-spell-id');
@@ -176,6 +259,7 @@ export const ManuscriptEditor: React.FC<Props> = ({
           }
         }
         setActiveSpell(null);
+    setMentionPopup(null);
         return false;
       },
     },
@@ -184,6 +268,42 @@ export const ManuscriptEditor: React.FC<Props> = ({
       const plain = htmlToPlainText(html);
       setCounts(countChars(plain));
       onSaveStateChange('saving');
+
+      // Detect @character or [[world]] mention trigger
+      const { from, empty } = ed.state.selection;
+      if (empty && from > 0) {
+        const $pos = ed.state.doc.resolve(from);
+        const textBefore = $pos.parent.textBetween(0, $pos.parentOffset, '\n');
+        const charMatch = textBefore.match(/@([가-힣a-zA-Z0-9_]{0,20})$/);
+        const worldMatch = textBefore.match(/\[\[([^\[\]\n]{0,24})$/);
+        if (charMatch) {
+          const coords = ed.view.coordsAtPos(from);
+          setMentionPopup({
+            kind: 'character',
+            query: charMatch[1],
+            from: from - charMatch[0].length,
+            to: from,
+            x: Math.min(coords.left, window.innerWidth - 260),
+            y: coords.bottom + 6,
+          });
+          setMentionIdx(0);
+        } else if (worldMatch) {
+          const coords = ed.view.coordsAtPos(from);
+          setMentionPopup({
+            kind: 'world',
+            query: worldMatch[1],
+            from: from - worldMatch[0].length,
+            to: from,
+            x: Math.min(coords.left, window.innerWidth - 260),
+            y: coords.bottom + 6,
+          });
+          setMentionIdx(0);
+        } else {
+          setMentionPopup(null);
+        }
+      } else {
+        setMentionPopup(null);
+      }
 
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
@@ -233,6 +353,7 @@ export const ManuscriptEditor: React.FC<Props> = ({
     setCounts(countChars(chapter.plainText));
     lastSavedCharCountRef.current = chapter.charCountWithSpace;
     setActiveSpell(null);
+    setMentionPopup(null);
     if (editor && editor.getHTML() !== chapter.contentHtml) {
       editor.commands.setContent(chapter.contentHtml, false);
     }
@@ -381,12 +502,14 @@ export const ManuscriptEditor: React.FC<Props> = ({
       .insertContentAt({ from: issue.from, to: issue.to }, replacement)
       .run();
     setActiveSpell(null);
+    setMentionPopup(null);
     window.setTimeout(() => runSpellcheckOnDoc(editor), 200);
   };
 
   const ignoreSpellWord = async (word: string) => {
     await addWordToUserDictionary(word);
     setActiveSpell(null);
+    setMentionPopup(null);
     if (editor) runSpellcheckOnDoc(editor);
   };
 
@@ -703,6 +826,81 @@ export const ManuscriptEditor: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {/* @Character / [[World]] Autocomplete popover */}
+      {mentionPopup && (
+        <div
+          className="fixed z-40 w-60 border rounded-[2px] text-xs overflow-hidden"
+          style={{
+            left: Math.max(12, mentionPopup.x),
+            top: Math.min(mentionPopup.y, window.innerHeight - 240),
+            backgroundColor: 'var(--bg-paper)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          <div
+            className="px-2.5 py-1.5 border-b flex items-center justify-between text-[11px]"
+            style={{
+              borderColor: 'var(--border-line)',
+              backgroundColor: 'var(--bg-sidebar)',
+              color: 'var(--text-muted)',
+            }}
+          >
+            <span>
+              {mentionPopup.kind === 'character' ? '캐릭터 삽입 (@)' : '세계관 연결 ([[ ]])'}
+            </span>
+            <span>↑↓ · Enter</span>
+          </div>
+          {mentionItems.length === 0 ? (
+            <div className="px-2.5 py-2 text-[11px]" style={{ color: 'var(--text-subtle)' }}>
+              일치하는 항목이 없습니다.
+            </div>
+          ) : (
+            <div className="max-h-52 overflow-y-auto">
+              {mentionItems.map((item, idx) => {
+                const active = idx === mentionIdx;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      editor
+                        .chain()
+                        .focus()
+                        .insertContentAt(
+                          { from: mentionPopup.from, to: mentionPopup.to },
+                          item.insertText
+                        )
+                        .run();
+                      setMentionPopup(null);
+                    }}
+                    onMouseEnter={() => setMentionIdx(idx)}
+                    className="w-full text-left px-2.5 py-1.5 flex items-center justify-between gap-2 cursor-pointer border-b last:border-b-0"
+                    style={{
+                      borderColor: 'var(--border-line)',
+                      backgroundColor: active ? 'var(--bg-active)' : 'transparent',
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      {item.color && (
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: item.color }}
+                        />
+                      )}
+                      <span className="font-medium truncate">{item.label}</span>
+                    </div>
+                    <span className="text-[10.5px] truncate shrink-0" style={{ color: 'var(--text-muted)' }}>
+                      {item.sub}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Inline spellcheck correction popover */}
       {activeSpell && (
