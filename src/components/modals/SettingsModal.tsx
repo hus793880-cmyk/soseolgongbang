@@ -177,7 +177,7 @@ export const SettingsModal: React.FC<Props> = ({ settings, onUpdate, onClose }) 
                       </label>
                       <input
                         className="input-paper w-full"
-                        placeholder="gemini-2.5-flash"
+                        placeholder="gemini-3.8-flash"
                         value={settings.geminiModel}
                         onChange={(e) => onUpdate({ geminiModel: e.target.value })}
                       />

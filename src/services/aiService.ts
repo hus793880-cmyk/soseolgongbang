@@ -86,7 +86,7 @@ export async function callAiRaw(
     }
     let model =
       !settings.geminiModel || settings.geminiModel === 'gemini-2.0-flash'
-        ? 'gemini-2.5-flash'
+        ? 'gemini-3.8-flash'
         : settings.geminiModel.trim();
 
     let res = await fetchGeminiGenerate(apiKey, model, systemPrompt, userPrompt, temperature);

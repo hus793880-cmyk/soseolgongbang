@@ -65,15 +65,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
   openRouterApiKey: '',
   openRouterModel: 'google/gemini-2.5-flash',
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.8-flash',
 };
 
 export async function ensureDefaultSettings(): Promise<AppSettings> {
   const existing = await db.settings.get('default');
   if (existing) {
-    // Auto-migrate deprecated gemini-2.0-flash default
-    if (!existing.geminiModel || existing.geminiModel === 'gemini-2.0-flash') {
-      const updated = { ...existing, geminiModel: 'gemini-2.5-flash' };
+    // Auto-migrate deprecated gemini-2.0-flash / old default
+    if (
+      !existing.geminiModel ||
+      existing.geminiModel === 'gemini-2.0-flash' ||
+      existing.geminiModel === 'gemini-2.5-flash'
+    ) {
+      const updated = { ...existing, geminiModel: 'gemini-3.8-flash' };
       await db.settings.put(updated);
       return updated;
     }
