@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { db } from '../../db/database';
 import type {
+  AppSettings,
   Chapter,
   Character,
   CharacterRelation,
@@ -9,6 +10,7 @@ import type {
 } from '../../types/models';
 import { CHARACTER_STATUSES, MUTED_COLOR_TAGS, RELATION_TYPES } from '../../utils/templates';
 import { isCharacterMentioned, readFileAsDataURL, uid } from '../../utils/textUtils';
+import { aiAnalyzeCharacterRelations, aiAssistCharacter } from '../../services/aiService';
 import { BulkCharacterModal } from './BulkCharacterModal';
 
 interface Props {
@@ -16,6 +18,7 @@ interface Props {
   characters: Character[];
   relations: CharacterRelation[];
   chapters: Chapter[];
+  settings: AppSettings;
   initialSelectedId?: string | null;
   onJumpToChapter: (chapterId: string) => void;
 }
@@ -25,6 +28,7 @@ export const CharacterManager: React.FC<Props> = ({
   characters,
   relations,
   chapters,
+  settings,
   initialSelectedId,
   onJumpToChapter,
 }) => {
@@ -40,6 +44,78 @@ export const CharacterManager: React.FC<Props> = ({
   const [relTarget, setRelTarget] = useState('');
   const [relType, setRelType] = useState<RelationType>('우호');
   const [relLabel, setRelLabel] = useState('');
+
+  // AI states (Relation graph + Profile helper)
+  const [aiRelPrompt, setAiRelPrompt] = useState('');
+  const [aiRelLoading, setAiRelLoading] = useState(false);
+  const [aiRelMsg, setAiRelMsg] = useState('');
+  const [aiCharOpen, setAiCharOpen] = useState(false);
+  const [aiCharPrompt, setAiCharPrompt] = useState('');
+  const [aiCharLoading, setAiCharLoading] = useState(false);
+  const [aiCharResult, setAiCharResult] = useState('');
+  const [aiCharError, setAiCharError] = useState('');
+
+  const handleAiGenerateRelations = async () => {
+    if (characters.length < 2) {
+      setAiRelMsg('관계도를 분석하려면 캐릭터가 2명 이상 필요합니다.');
+      return;
+    }
+    setAiRelLoading(true);
+    setAiRelMsg('');
+    try {
+      const suggestions = await aiAnalyzeCharacterRelations({
+        settings,
+        characters,
+        customInstruction: aiRelPrompt,
+      });
+      const nameToId = new Map(characters.map((c) => [c.name.trim(), c.id]));
+      const existingPairs = new Set(
+        relations.map((r) => [r.sourceId, r.targetId].sort().join('::'))
+      );
+      const toInsert: CharacterRelation[] = [];
+      for (const s of suggestions) {
+        const sid = nameToId.get(s.sourceName);
+        const tid = nameToId.get(s.targetName);
+        if (!sid || !tid || sid === tid) continue;
+        const pairKey = [sid, tid].sort().join('::');
+        if (existingPairs.has(pairKey)) continue;
+        existingPairs.add(pairKey);
+        toInsert.push({
+          id: uid('rel'),
+          workId,
+          sourceId: sid,
+          targetId: tid,
+          type: s.type,
+          label: s.label,
+        });
+      }
+      if (toInsert.length > 0) {
+        await db.relations.bulkPut(toInsert);
+        setAiRelMsg(`AI가 캐릭터 성격을 분석해 ${toInsert.length}개의 관계를 자동 연결했습니다.`);
+      } else {
+        setAiRelMsg('추가할 새로운 관계가 없거나 이미 모두 연결되어 있습니다.');
+      }
+    } catch (err) {
+      setAiRelMsg(err instanceof Error ? err.message : 'AI 관계도 분석 오류');
+    } finally {
+      setAiRelLoading(false);
+    }
+  };
+
+  const handleAiAssistChar = async (promptText?: string) => {
+    const q = (promptText ?? aiCharPrompt).trim();
+    if (!selected || !q) return;
+    setAiCharLoading(true);
+    setAiCharError('');
+    try {
+      const res = await aiAssistCharacter({ settings, character: selected, prompt: q });
+      setAiCharResult(res);
+    } catch (err) {
+      setAiCharError(err instanceof Error ? err.message : 'AI 오류');
+    } finally {
+      setAiCharLoading(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -286,7 +362,31 @@ export const CharacterManager: React.FC<Props> = ({
             className="w-full lg:w-72 border-t lg:border-t-0 lg:border-l p-4 space-y-3 overflow-y-auto text-xs"
             style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-sidebar)' }}
           >
-            <div className="font-semibold">관계 추가</div>
+            {/* AI Auto Relation Builder */}
+            <div className="p-2.5 border rounded-[2px] space-y-2" style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-paper)' }}>
+              <div className="font-semibold">AI 관계도 자동 분석</div>
+              <input
+                className="input-paper w-full"
+                placeholder="추가 지시 (예: 적대·협력 구도 중심으로)"
+                value={aiRelPrompt}
+                onChange={(e) => setAiRelPrompt(e.target.value)}
+              />
+              <button
+                type="button"
+                className="btn-black w-full"
+                disabled={aiRelLoading}
+                onClick={handleAiGenerateRelations}
+              >
+                {aiRelLoading ? '성격·배경 분석 중…' : 'AI로 관계도 자동 그리기'}
+              </button>
+              {aiRelMsg && (
+                <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                  {aiRelMsg}
+                </div>
+              )}
+            </div>
+
+            <div className="font-semibold pt-1">수동 관계 추가</div>
             <form onSubmit={handleAddRelation} className="space-y-2">
               <select className="input-paper w-full" value={relSource} onChange={(e) => setRelSource(e.target.value)}>
                 <option value="">인물 A 선택</option>
@@ -455,10 +555,69 @@ export const CharacterManager: React.FC<Props> = ({
                     </Field>
                   </div>
 
-                  <button className="btn-white shrink-0" onClick={handleDeleteChar}>
-                    삭제
-                  </button>
+                  <div className="flex flex-col gap-1.5 shrink-0">
+                    <button
+                      className={aiCharOpen ? 'btn-black' : 'btn-gray'}
+                      onClick={() => setAiCharOpen((v) => !v)}
+                    >
+                      AI 도우미
+                    </button>
+                    <button className="btn-white" onClick={handleDeleteChar}>
+                      삭제
+                    </button>
+                  </div>
                 </div>
+
+                {aiCharOpen && (
+                  <div
+                    className="p-3 border rounded-[2px] space-y-2"
+                    style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-sidebar)' }}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        className="input-paper flex-1 min-w-[180px]"
+                        placeholder="이 캐릭터에 대해 AI에게 요청하세요 (예: 말투 예시 대사 5개 써줘)"
+                        value={aiCharPrompt}
+                        onChange={(e) => setAiCharPrompt(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleAiAssistChar()}
+                      />
+                      <button className="btn-black" disabled={aiCharLoading} onClick={() => handleAiAssistChar()}>
+                        {aiCharLoading ? '생성 중…' : '실행'}
+                      </button>
+                      <button
+                        className="btn-white"
+                        disabled={aiCharLoading}
+                        onClick={() => handleAiAssistChar('이 캐릭터의 성격과 말투에 딱 맞는 예시 대사 5개를 번호 없이 줄바꿈으로 제안해 줘.')}
+                      >
+                        예시 대사 5종
+                      </button>
+                      <button
+                        className="btn-white"
+                        disabled={aiCharLoading}
+                        onClick={() => handleAiAssistChar('비어 있는 설정(외모, 약점, 비밀 설정 등)을 캐릭터 성격에 맞게 입체적으로 채워줘.')}
+                      >
+                        빈 설정 제안
+                      </button>
+                    </div>
+                    {aiCharError && <div style={{ color: 'var(--spell-spelling)' }}>{aiCharError}</div>}
+                    {aiCharResult && (
+                      <div className="p-2.5 border rounded-[2px] space-y-2" style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-paper)' }}>
+                        <div className="whitespace-pre-wrap leading-relaxed">{aiCharResult}</div>
+                        <div className="flex gap-1.5">
+                          <button
+                            className="btn-gray"
+                            onClick={() => navigator.clipboard?.writeText(aiCharResult)}
+                          >
+                            복사
+                          </button>
+                          <button className="btn-white" onClick={() => setAiCharResult('')}>
+                            닫기
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Basic attributes */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

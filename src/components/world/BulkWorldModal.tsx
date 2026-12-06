@@ -1,12 +1,14 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { db } from '../../db/database';
-import type { WorldCategory, WorldEntry } from '../../types/models';
+import type { AppSettings, WorldCategory, WorldEntry } from '../../types/models';
 import { WORLD_CATEGORIES } from '../../utils/templates';
 import { uid } from '../../utils/textUtils';
+import { aiClassifyWorldBulk } from '../../services/aiService';
 
 interface Props {
   workId: string;
   existingNames: string[];
+  settings: AppSettings;
   onImported: (count: number) => void;
   onClose: () => void;
 }
@@ -293,6 +295,7 @@ function parseMasterWorldText(
 export const BulkWorldModal: React.FC<Props> = ({
   workId,
   existingNames,
+  settings,
   onImported,
   onClose,
 }) => {
@@ -301,6 +304,10 @@ export const BulkWorldModal: React.FC<Props> = ({
   const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [categoryOverrides, setCategoryOverrides] = useState<Record<string, WorldCategory>>({});
   const [selectionOverrides, setSelectionOverrides] = useState<Record<string, boolean>>({});
+  const [aiItems, setAiItems] = useState<ParsedWorldItem[] | null>(null);
+  const [aiInstruction, setAiInstruction] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const existingSet = useMemo(
@@ -309,14 +316,51 @@ export const BulkWorldModal: React.FC<Props> = ({
   );
 
   const parsedItems = useMemo(() => {
-    const base = parseMasterWorldText(rawText, granularity, existingSet);
+    const base = aiItems ?? parseMasterWorldText(rawText, granularity, existingSet);
     return base.map((item) => ({
       ...item,
       category: categoryOverrides[item.tempId] ?? item.category,
       selected:
         selectionOverrides[item.tempId] ?? (skipDuplicates ? !item.isDuplicate : true),
     }));
-  }, [rawText, granularity, existingSet, categoryOverrides, selectionOverrides, skipDuplicates]);
+  }, [aiItems, rawText, granularity, existingSet, categoryOverrides, selectionOverrides, skipDuplicates]);
+
+  const handleRunAiClassify = async () => {
+    if (!rawText.trim()) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await aiClassifyWorldBulk({
+        settings,
+        rawText,
+        customInstruction: aiInstruction,
+      });
+      const seen = new Set<string>();
+      const mapped: ParsedWorldItem[] = res.map((r, idx) => {
+        const key = r.name.toLowerCase();
+        const isDuplicate = existingSet.has(key) || seen.has(key);
+        seen.add(key);
+        return {
+          tempId: `ai_w_${idx}`,
+          name: r.name,
+          category: r.category,
+          description: r.description,
+          tags: r.tags,
+          timelineDate: r.timelineDate,
+          timelineOrder: r.timelineOrder,
+          isDuplicate,
+          selected: !isDuplicate,
+        };
+      });
+      setAiItems(mapped);
+      setCategoryOverrides({});
+      setSelectionOverrides({});
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 분류 중 오류가 발생했습니다.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const selectedItems = useMemo(
     () => parsedItems.filter((i) => i.selected),
@@ -446,10 +490,46 @@ export const BulkWorldModal: React.FC<Props> = ({
             value={rawText}
             onChange={(e) => {
               setRawText(e.target.value);
+              setAiItems(null);
               setCategoryOverrides({});
               setSelectionOverrides({});
             }}
           />
+
+          {/* AI classification bar */}
+          <div
+            className="p-2.5 border rounded-[2px] flex flex-wrap items-center gap-2"
+            style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-sidebar)' }}
+          >
+            <input
+              className="input-paper flex-1 min-w-[220px]"
+              placeholder="AI 분류 추가 지시 (예: 12권 로드맵은 사건/연표로 권별 분할하고, 스킬은 영역별로 나눠줘)"
+              value={aiInstruction}
+              onChange={(e) => setAiInstruction(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn-black"
+              disabled={aiLoading || !rawText.trim()}
+              onClick={handleRunAiClassify}
+            >
+              {aiLoading ? 'AI가 분석·분류 중…' : 'AI로 정밀 자동 분류'}
+            </button>
+            {aiItems && (
+              <button
+                type="button"
+                className="btn-white"
+                onClick={() => setAiItems(null)}
+              >
+                로컬 규칙으로 되돌리기
+              </button>
+            )}
+          </div>
+          {aiError && (
+            <div className="text-[11.5px]" style={{ color: 'var(--spell-spelling)' }}>
+              {aiError}
+            </div>
+          )}
 
           {/* Summary & options */}
           <div className="flex items-center justify-between flex-wrap gap-2 pt-1">

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { db } from '../../db/database';
-import type { Chapter, Character, WorldCategory, WorldEntry } from '../../types/models';
+import type { AppSettings, Chapter, Character, WorldCategory, WorldEntry } from '../../types/models';
 import { WORLD_CATEGORIES } from '../../utils/templates';
 import { extractWikiLinks, readFileAsDataURL, uid } from '../../utils/textUtils';
+import { callAiRaw } from '../../services/aiService';
 import { BulkWorldModal } from './BulkWorldModal';
 
 interface Props {
@@ -10,6 +11,7 @@ interface Props {
   entries: WorldEntry[];
   characters: Character[];
   chapters: Chapter[];
+  settings: AppSettings;
   initialSelectedId?: string | null;
   onJumpToChapter: (chapterId: string) => void;
 }
@@ -19,6 +21,7 @@ export const WorldManager: React.FC<Props> = ({
   entries,
   characters,
   chapters,
+  settings,
   initialSelectedId,
   onJumpToChapter,
 }) => {
@@ -30,6 +33,30 @@ export const WorldManager: React.FC<Props> = ({
   );
   const [editMode, setEditMode] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState('');
+  const [aiError, setAiError] = useState('');
+
+  const handleRunWorldAi = async (promptText?: string) => {
+    const q = (promptText ?? aiPrompt).trim();
+    if (!selected || !q) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await callAiRaw(
+        settings,
+        '당신은 웹소설 세계관 설정 전문가입니다. 기존 설정과 모순되지 않게 구체적이고 실용적인 한국어 설정을 제안하세요.',
+        `[현재 세계관 항목]\n카테고리: ${selected.category}\n제목: ${selected.name}\n내용:\n${selected.description}\n\n[사용자 요청]\n${q}`
+      );
+      setAiResult(res);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 오류');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -281,6 +308,12 @@ export const WorldManager: React.FC<Props> = ({
                   </div>
                   <div className="flex gap-1.5">
                     <button
+                      className={aiOpen ? 'btn-black' : 'btn-gray'}
+                      onClick={() => setAiOpen((v) => !v)}
+                    >
+                      AI 도우미
+                    </button>
+                    <button
                       className={editMode ? 'btn-black' : 'btn-white'}
                       onClick={() => setEditMode((v) => !v)}
                     >
@@ -291,6 +324,53 @@ export const WorldManager: React.FC<Props> = ({
                     </button>
                   </div>
                 </div>
+
+                {aiOpen && (
+                  <div
+                    className="p-3 border rounded-[2px] space-y-2"
+                    style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-sidebar)' }}
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <input
+                        className="input-paper flex-1 min-w-[200px]"
+                        placeholder="이 설정에 대해 AI에게 요청하세요 (예: 약점과 제약 조건을 보강해 줘)"
+                        value={aiPrompt}
+                        onChange={(e) => setAiPrompt(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleRunWorldAi()}
+                      />
+                      <button className="btn-black" disabled={aiLoading} onClick={() => handleRunWorldAi()}>
+                        {aiLoading ? '생성 중…' : '실행'}
+                      </button>
+                      <button
+                        className="btn-white"
+                        disabled={aiLoading}
+                        onClick={() => handleRunWorldAi('이 설정의 세부 규칙, 예외 사항, 소설 속 갈등 활용 포인트를 보강해 줘.')}
+                      >
+                        설정 보강
+                      </button>
+                    </div>
+                    {aiError && <div style={{ color: 'var(--spell-spelling)' }}>{aiError}</div>}
+                    {aiResult && (
+                      <div className="p-2.5 border rounded-[2px] space-y-2" style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-paper)' }}>
+                        <div className="whitespace-pre-wrap leading-relaxed">{aiResult}</div>
+                        <div className="flex gap-1.5">
+                          <button
+                            className="btn-black"
+                            onClick={() => {
+                              updateEntry({
+                                description: `${selected.description}\n\n${aiResult}`.trim(),
+                              });
+                              setAiResult('');
+                            }}
+                          >
+                            설명에 추가
+                          </button>
+                          <button className="btn-white" onClick={() => setAiResult('')}>닫기</button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {editMode ? (
                   <div className="space-y-3">
@@ -514,6 +594,7 @@ export const WorldManager: React.FC<Props> = ({
         <BulkWorldModal
           workId={workId}
           existingNames={entries.map((e) => e.name)}
+          settings={settings}
           onImported={() => {
             setSubTab('wiki');
             setCategoryFilter('전체');

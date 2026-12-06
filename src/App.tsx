@@ -256,6 +256,7 @@ export default function App() {
               characters={characters}
               relations={relations}
               chapters={workChapters}
+              settings={settings}
               initialSelectedId={focusCharId}
               onJumpToChapter={jumpToChapter}
             />
@@ -267,6 +268,7 @@ export default function App() {
               entries={worldEntries}
               characters={characters}
               chapters={workChapters}
+              settings={settings}
               initialSelectedId={focusWorldId}
               onJumpToChapter={jumpToChapter}
             />
@@ -279,6 +281,7 @@ export default function App() {
               plotCards={plotCards}
               foreshadows={foreshadows}
               ideas={ideas}
+              settings={settings}
               onJumpToChapter={jumpToChapter}
             />
           )}

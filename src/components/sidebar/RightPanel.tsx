@@ -9,7 +9,7 @@ import type {
   WorldEntry,
 } from '../../types/models';
 import { addWordToUserDictionary, checkKoreanSpelling } from '../../services/spellcheckService';
-import { runAiAssist, type AiTaskType } from '../../services/aiService';
+import { runAiAssist, runAiCustomPrompt, type AiTaskType } from '../../services/aiService';
 
 export type RightTab = 'characters' | 'world' | 'foreshadow' | 'memo' | 'spell' | 'ai';
 
@@ -55,6 +55,11 @@ export const RightPanel: React.FC<Props> = ({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiResult, setAiResult] = useState('');
   const [aiError, setAiError] = useState('');
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [ctxChapter, setCtxChapter] = useState(true);
+  const [ctxChars, setCtxChars] = useState(true);
+  const [ctxWorld, setCtxWorld] = useState(true);
+  const [ctxFore, setCtxFore] = useState(true);
 
   const tabs: { id: RightTab; label: string }[] = [
     { id: 'characters', label: '캐릭터' },
@@ -62,7 +67,7 @@ export const RightPanel: React.FC<Props> = ({
     { id: 'foreshadow', label: '복선' },
     { id: 'memo', label: '메모' },
     { id: 'spell', label: `맞춤법${spellIssues.length ? `(${spellIssues.length})` : ''}` },
-    ...(settings.aiEnabled ? [{ id: 'ai' as const, label: 'AI' }] : []),
+    { id: 'ai', label: 'AI' },
   ];
 
   const handleFullSpellcheck = async () => {
@@ -88,6 +93,32 @@ export const RightPanel: React.FC<Props> = ({
         chapterText: chapter.plainText,
         selectedText,
         characters,
+        foreshadows,
+      });
+      setAiResult(result);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 호출 중 오류가 발생했습니다.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleRunCustomAi = async () => {
+    if (!customPrompt.trim()) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const result = await runAiCustomPrompt({
+        settings,
+        prompt: customPrompt.trim(),
+        includeChapter: ctxChapter,
+        includeCharacters: ctxChars,
+        includeWorld: ctxWorld,
+        includeForeshadows: ctxFore,
+        chapterText: chapter?.plainText ?? '',
+        selectedText,
+        characters,
+        worldEntries,
         foreshadows,
       });
       setAiResult(result);
@@ -383,34 +414,88 @@ export const RightPanel: React.FC<Props> = ({
         {activeTab === 'ai' && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="font-semibold">AI 집필 보조</span>
-              <button className="text-[11px] underline" onClick={onOpenSettings}>
+              <span className="font-semibold">AI 자유 프롬프트 · 집필 보조</span>
+              <button className="text-[11px] underline cursor-pointer" onClick={onOpenSettings}>
                 API 설정
               </button>
             </div>
-            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-              제안 결과는 원문에 자동 적용되지 않으며, 아래 [본문에 삽입]을 누를 때만 추가됩니다.
-            </p>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('continue')}>
-                이어쓰기 제안
-              </button>
-              <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('polish')}>
-                문장 다듬기
-              </button>
-              <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('tone_check')}>
-                말투 일관성
-              </button>
-              <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('foreshadow_summary')}>
-                복선 요약
+
+            {!settings.aiEnabled && (
+              <div
+                className="p-2.5 border rounded-[2px] space-y-1.5 text-[11px]"
+                style={{ borderColor: 'var(--border-strong)', backgroundColor: 'var(--bg-sidebar)' }}
+              >
+                <p style={{ color: 'var(--text-muted)' }}>
+                  AI 보조가 꺼져 있습니다. 설정에서 켜고 Gemini 또는 OpenRouter API 키를 입력하면 모든 화면에서 AI를 사용할 수 있습니다.
+                </p>
+                <button className="btn-black" onClick={onOpenSettings}>
+                  AI 설정 열기
+                </button>
+              </div>
+            )}
+
+            {/* Free prompt box */}
+            <div className="space-y-1.5">
+              <textarea
+                rows={3}
+                className="input-paper w-full resize-y leading-relaxed"
+                placeholder="AI에게 자유롭게 명령하세요. (예: 이 장면 긴장감 높여줘 / 엔딩 훅 3개 제안 / 설정 충돌 점검)"
+                value={customPrompt}
+                onChange={(e) => setCustomPrompt(e.target.value)}
+                onKeyDown={(e) => {
+                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                    e.preventDefault();
+                    handleRunCustomAi();
+                  }
+                }}
+              />
+              <div className="flex flex-wrap items-center gap-2 text-[10.5px]" style={{ color: 'var(--text-muted)' }}>
+                <span>참고:</span>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={ctxChapter} onChange={(e) => setCtxChapter(e.target.checked)} />
+                  원고
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={ctxChars} onChange={(e) => setCtxChars(e.target.checked)} />
+                  캐릭터
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={ctxWorld} onChange={(e) => setCtxWorld(e.target.checked)} />
+                  세계관
+                </label>
+                <label className="flex items-center gap-1 cursor-pointer">
+                  <input type="checkbox" checked={ctxFore} onChange={(e) => setCtxFore(e.target.checked)} />
+                  복선
+                </label>
+              </div>
+              <button
+                className="btn-black w-full"
+                disabled={aiLoading || !customPrompt.trim()}
+                onClick={handleRunCustomAi}
+              >
+                {aiLoading ? 'AI 응답 생성 중…' : '프롬프트 실행 (Ctrl+Enter)'}
               </button>
             </div>
 
-            {aiLoading && (
-              <div className="p-3 border rounded-[2px] text-center" style={{ borderColor: 'var(--border-line)' }}>
-                제안을 생성하는 중…
+            {/* Quick presets */}
+            <div className="pt-2 border-t space-y-1.5" style={{ borderColor: 'var(--border-line)' }}>
+              <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>빠른 도구</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('continue')}>
+                  이어쓰기 제안
+                </button>
+                <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('polish')}>
+                  문장 다듬기
+                </button>
+                <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('tone_check')}>
+                  말투 일관성
+                </button>
+                <button className="btn-white" disabled={aiLoading} onClick={() => handleRunAi('foreshadow_summary')}>
+                  복선 요약
+                </button>
               </div>
-            )}
+            </div>
+
             {aiError && (
               <div
                 className="p-2.5 border rounded-[2px] text-[11.5px]"
@@ -431,6 +516,12 @@ export const RightPanel: React.FC<Props> = ({
                     }}
                   >
                     본문에 삽입
+                  </button>
+                  <button
+                    className="btn-gray"
+                    onClick={() => navigator.clipboard?.writeText(aiResult)}
+                  >
+                    복사
                   </button>
                   <button className="btn-white" onClick={() => setAiResult('')}>
                     닫기

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { db } from '../../db/database';
 import type {
+  AppSettings,
   Chapter,
   Foreshadow,
   IdeaNote,
@@ -12,6 +13,7 @@ import type {
 } from '../../types/models';
 import { PLOT_ACTS, PLOT_PRIORITIES, PLOT_STAGES } from '../../utils/templates';
 import { countChars, htmlToPlainText, plainTextToHtml, uid } from '../../utils/textUtils';
+import { aiAssistPlot } from '../../services/aiService';
 
 interface Props {
   work: Work;
@@ -19,6 +21,7 @@ interface Props {
   plotCards: PlotCard[];
   foreshadows: Foreshadow[];
   ideas: IdeaNote[];
+  settings: AppSettings;
   onJumpToChapter: (chapterId: string) => void;
 }
 
@@ -28,6 +31,7 @@ export const PlotManager: React.FC<Props> = ({
   plotCards,
   foreshadows,
   ideas,
+  settings,
   onJumpToChapter,
 }) => {
   const [subTab, setSubTab] = useState<'kanban' | 'foreshadow' | 'ideas' | 'synopsis'>('kanban');
@@ -51,6 +55,34 @@ export const PlotManager: React.FC<Props> = ({
   const [ideaTitle, setIdeaTitle] = useState('');
   const [ideaContent, setIdeaContent] = useState('');
   const [ideaTags, setIdeaTags] = useState('');
+
+  // AI plot helper
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiResult, setAiResult] = useState('');
+  const [aiError, setAiError] = useState('');
+
+  const handleRunPlotAi = async (promptText?: string) => {
+    const q = (promptText ?? aiPrompt).trim();
+    if (!q) return;
+    setAiLoading(true);
+    setAiError('');
+    try {
+      const res = await aiAssistPlot({
+        settings,
+        work,
+        chapters: sortedChapters,
+        foreshadows,
+        prompt: q,
+      });
+      setAiResult(res);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'AI 오류');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   const sortedChapters = useMemo(
     () => [...chapters].sort((a, b) => a.order - b.order),
@@ -217,7 +249,72 @@ export const PlotManager: React.FC<Props> = ({
             </button>
           </div>
         </div>
+        <button className={aiOpen ? 'btn-black' : 'btn-gray'} onClick={() => setAiOpen((v) => !v)}>
+          AI 플롯 도우미
+        </button>
       </div>
+
+      {aiOpen && (
+        <div
+          className="px-5 py-3 border-b space-y-2 text-xs"
+          style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-sidebar)' }}
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              className="input-paper flex-1 min-w-[220px]"
+              placeholder="플롯·복선·엔딩 훅에 대해 AI에게 자유롭게 요청하세요"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleRunPlotAi()}
+            />
+            <button className="btn-black" disabled={aiLoading} onClick={() => handleRunPlotAi()}>
+              {aiLoading ? '생성 중…' : '실행'}
+            </button>
+            <button
+              className="btn-white"
+              disabled={aiLoading}
+              onClick={() => handleRunPlotAi('다음 회차의 기승전결 플롯과 엔딩 훅 3가지를 제안해 줘.')}
+            >
+              다음 화 플롯
+            </button>
+            <button
+              className="btn-white"
+              disabled={aiLoading}
+              onClick={() => handleRunPlotAi('미회수 복선들을 가장 극적으로 회수할 수 있는 시나리오를 제안해 줘.')}
+            >
+              복선 회수안
+            </button>
+          </div>
+          {aiError && <div style={{ color: 'var(--spell-spelling)' }}>{aiError}</div>}
+          {aiResult && (
+            <div className="p-3 border rounded-[2px] space-y-2" style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-paper)' }}>
+              <div className="whitespace-pre-wrap leading-relaxed">{aiResult}</div>
+              <div className="flex gap-1.5">
+                <button
+                  className="btn-black"
+                  onClick={async () => {
+                    const now = Date.now();
+                    await db.ideas.put({
+                      id: uid('idea'),
+                      workId: work.id,
+                      title: `AI 제안: ${(aiPrompt || '플롯/복선').slice(0, 24)}`,
+                      content: aiResult,
+                      tags: ['AI제안'],
+                      createdAt: now,
+                      updatedAt: now,
+                    });
+                    setAiResult('');
+                    setSubTab('ideas');
+                  }}
+                >
+                  아이디어 보관함에 저장
+                </button>
+                <button className="btn-white" onClick={() => setAiResult('')}>닫기</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-5 text-xs">
