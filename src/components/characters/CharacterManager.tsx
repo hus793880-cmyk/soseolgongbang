@@ -12,6 +12,7 @@ import { CHARACTER_STATUSES, MUTED_COLOR_TAGS, RELATION_TYPES } from '../../util
 import { isCharacterMentioned, readFileAsDataURL, uid } from '../../utils/textUtils';
 import { aiAnalyzeCharacterRelations, aiAssistCharacter } from '../../services/aiService';
 import { BulkCharacterModal } from './BulkCharacterModal';
+import { RelationGraphView } from './RelationGraphView';
 
 interface Props {
   workId: string;
@@ -209,23 +210,6 @@ export const CharacterManager: React.FC<Props> = ({
     await db.relations.delete(id);
   };
 
-  // Compute circular coordinates for relation graph
-  const graphNodes = useMemo(() => {
-    const cx = 320;
-    const cy = 220;
-    const r = Math.min(165, Math.max(95, characters.length * 24));
-    return characters.map((c, i) => {
-      const angle = (i / Math.max(1, characters.length)) * Math.PI * 2 - Math.PI / 2;
-      return {
-        char: c,
-        x: cx + r * Math.cos(angle),
-        y: cy + r * Math.sin(angle),
-      };
-    });
-  }, [characters]);
-
-  const nodeMap = useMemo(() => new Map(graphNodes.map((n) => [n.char.id, n])), [graphNodes]);
-
   return (
     <div className="flex-1 flex flex-col min-w-0 min-h-0" style={{ backgroundColor: 'var(--bg-paper)' }}>
       {/* Sub-header */}
@@ -261,101 +245,16 @@ export const CharacterManager: React.FC<Props> = ({
       </div>
 
       {subTab === 'graph' ? (
-        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-auto">
-          {/* SVG Relationship Graph */}
-          <div className="flex-1 flex flex-col items-center justify-center p-4 min-h-[420px]">
-            {characters.length < 2 ? (
-              <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                관계도를 그리려면 캐릭터를 2명 이상 등록해 주세요.
-              </div>
-            ) : (
-              <svg viewBox="0 0 640 440" className="w-full max-w-2xl h-auto border rounded-[2px]" style={{ borderColor: 'var(--border-line)', backgroundColor: 'var(--bg-paper)' }}>
-                {/* Edges */}
-                {relations.map((rel) => {
-                  const s = nodeMap.get(rel.sourceId);
-                  const t = nodeMap.get(rel.targetId);
-                  if (!s || !t) return null;
-                  const mx = (s.x + t.x) / 2;
-                  const my = (s.y + t.y) / 2;
-                  const isHostile = rel.type === '적대' || rel.type === '라이벌';
-                  return (
-                    <g key={rel.id}>
-                      <line
-                        x1={s.x}
-                        y1={s.y}
-                        x2={t.x}
-                        y2={t.y}
-                        stroke={isHostile ? '#7A3E36' : '#8C8880'}
-                        strokeWidth={1.3}
-                        strokeDasharray={isHostile ? '4 3' : undefined}
-                      />
-                      <rect
-                        x={mx - 36}
-                        y={my - 9}
-                        width={72}
-                        height={18}
-                        rx={2}
-                        fill="var(--bg-paper)"
-                        stroke="var(--border-line)"
-                      />
-                      <text
-                        x={mx}
-                        y={my + 3}
-                        textAnchor="middle"
-                        fontSize="10"
-                        fill="var(--text-muted)"
-                      >
-                        {rel.type}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {/* Nodes */}
-                {graphNodes.map(({ char, x, y }) => (
-                  <g
-                    key={char.id}
-                    className="cursor-pointer"
-                    onClick={() => {
-                      setSelectedId(char.id);
-                      setSubTab('profile');
-                    }}
-                  >
-                    <circle
-                      cx={x}
-                      cy={y}
-                      r={28}
-                      fill="var(--bg-sidebar)"
-                      stroke={char.colorTag || '#1A1A1A'}
-                      strokeWidth={2}
-                    />
-                    <text
-                      x={x}
-                      y={y + 1}
-                      textAnchor="middle"
-                      fontSize="12"
-                      fontWeight="600"
-                      fill="var(--text-main)"
-                    >
-                      {char.name.slice(0, 4)}
-                    </text>
-                    <text
-                      x={x}
-                      y={y + 15}
-                      textAnchor="middle"
-                      fontSize="9.5"
-                      fill="var(--text-muted)"
-                    >
-                      {char.status}
-                    </text>
-                  </g>
-                ))}
-              </svg>
-            )}
-            <p className="mt-2 text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-              캐릭터 원을 클릭하면 상세 프로필로 이동합니다.
-            </p>
-          </div>
+        <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
+          {/* Interactive Ego-Centric Relationship Graph */}
+          <RelationGraphView
+            characters={characters}
+            relations={relations}
+            onOpenProfile={(cid) => {
+              setSelectedId(cid);
+              setSubTab('profile');
+            }}
+          />
 
           {/* Relation list & form */}
           <div
